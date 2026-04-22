@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hotel Revenue Flow — Simulador de Reservas</title>
+<style>
+  /* ============================================
+     RESET & BASE
+  ============================================ */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg:        #0a0d14;
+    --surface:   #111520;
+    --surface2:  #161c2d;
+    --border:    #1e2740;
+    --border2:   #2a3550;
+
+    --acq:       #2563eb;   /* Adquisición  — azul  */
+    --acq-soft:  #1d3a7a;
+    --acq-glow:  rgba(37,99,235,.35);
+
+    --conv:      #d97706;   /* Conversión   — ámbar */
+    --conv-soft: #7a4a10;
+    --conv-glow: rgba(217,119,6,.35);
+
+    --dir:       #059669;   /* Directo      — verde */
+    --dir-soft:  #064e3b;
+    --dir-glow:  rgba(5,150,105,.35);
+
+    --ota:       #dc2626;   /* OTA          — rojo  */
+    --ota-soft:  #7f1d1d;
+    --ota-glow:  rgba(220,38,38,.35);
+
+    --text:      #e2e8f0;
+    --muted:     #64748b;
+    --faint:     #334155;
+
+    --radius:    12px;
+    --radius-lg: 20px;
+    --font:      'DM Sans', sans-serif;
+    --mono:      'DM Mono', monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ============================================
+     NOISE TEXTURE OVERLAY
+  ============================================ */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: .6;
+  }
+
+  /* ============================================
+     LAYOUT
+  ============================================ */
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* ============================================
+     HEADER
+  ============================================ */
+  .header {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+
+  .header-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 100px;
+    padding: 6px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .header-badge span { color: var(--acq); }
+
+  h1 {
+    font-size: clamp(28px, 4vw, 48px);
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.1;
+    margin-bottom: 14px;
+  }
+
+  h1 em {
+    font-style: normal;
+    background: linear-gradient(135deg, var(--acq), var(--dir));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .header-sub {
+    color: var(--muted);
+    font-size: 16px;
+    max-width: 540px;
+    margin: 0 auto;
+    line-height: 1.6;
+  }
+
+  /* ============================================
+     STAGE LABELS BAR
+  ============================================ */
+  .stage-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: stretch;
+    gap: 0;
+    margin-bottom: 32px;
+  }
+
+  .stage-label {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stage-label.acq  { border-color: var(--acq-soft);  box-shadow: 0 0 0 1px var(--acq-soft); }
+  .stage-label.conv { border-color: var(--conv-soft); box-shadow: 0 0 0 1px var(--conv-soft);}
+  .stage-label.dist { border-color: var(--border2);   }
+
+  .stage-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: .08em;
+  }
+
+  .stage-title {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .stage-label.acq  .stage-title { color: var(--acq);  }
+  .stage-label.conv .stage-title { color: var(--conv); }
+  .stage-label.dist .stage-title { color: var(--text); }
+
+  .stage-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .stage-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+    color: var(--faint);
+    font-size: 22px;
+  }
+
+  /* ============================================
+     MAIN FLOW GRID
+  ============================================ */
+  .flow-grid {
+    display: grid;
+    grid-template-columns: 1fr 60px 1fr 60px 1fr;
+    gap: 0;
+    margin-bottom: 40px;
+    align-items: start;
+  }
+
+  /* ============================================
+     CHANNEL COLUMNS
+  ============================================ */
+  .channel-col {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .col-header {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ============================================
+     CHANNEL CARDS (botones clickeables)
+  ============================================ */
+  .channel-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: all .2s ease;
+    text-align: left;
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 500;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .channel-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+
+  /* Adquisición */
+  .channel-btn.acq::before { background: var(--acq-glow); }
+  .channel-btn.acq:hover   { border-color: var(--acq); transform: translateY(-2px); box-shadow: 0 8px 24px var(--acq-glow); }
+  .channel-btn.acq:hover::before { opacity: 1; }
+
+  /* Conversión */
+  .channel-btn.conv::before { background: var(--conv-glow); }
+  .channel-btn.conv:hover   { border-color: var(--conv); transform: translateY(-2px); box-shadow: 0 8px 24px var(--conv-glow); }
+  .channel-btn.conv:hover::before { opacity: 1; }
+
+  /* Directo */
+  .channel-btn.dir::before { background: var(--dir-glow); }
+  .channel-btn.dir:hover   { border-color: var(--dir); transform: translateY(-2px); box-shadow: 0 8px 24px var(--dir-glow); }
+  .channel-btn.dir:hover::before { opacity: 1; }
+
+  /* OTA */
+  .channel-btn.ota::before { background: var(--ota-glow); }
+  .channel-btn.ota:hover   { border-color: var(--ota); transform: translateY(-2px); box-shadow: 0 8px 24px var(--ota-glow); }
+  .channel-btn.ota:hover::before { opacity: 1; }
+
+  /* ACTIVE states */
+  .channel-btn.active.acq  { border-color: var(--acq);  background: var(--acq-soft);  box-shadow: 0 0 0 2px var(--acq), 0 8px 32px var(--acq-glow); }
+  .channel-btn.active.conv { border-color: var(--conv); background: var(--conv-soft); box-shadow: 0 0 0 2px var(--conv), 0 8px 32px var(--conv-glow); }
+  .channel-btn.active.dir  { border-color: var(--dir);  background: var(--dir-soft);  box-shadow: 0 0 0 2px var(--dir),  0 8px 32px var(--dir-glow); }
+  .channel-btn.active.ota  { border-color: var(--ota);  background: var(--ota-soft);  box-shadow: 0 0 0 2px var(--ota),  0 8px 32px var(--ota-glow); }
+
+  .channel-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+    background: var(--border);
+    position: relative;
+    z-index: 1;
+  }
+
+  .channel-btn.acq  .channel-icon { background: var(--acq-soft); }
+  .channel-btn.conv .channel-icon { background: var(--conv-soft); }
+  .channel-btn.dir  .channel-icon { background: var(--dir-soft); }
+  .channel-btn.ota  .channel-icon { background: var(--ota-soft); }
+
+  .channel-name { position: relative; z-index: 1; line-height: 1.3; }
+  .channel-sub  { font-size: 11px; color: var(--muted); font-weight: 400; display: block; margin-top: 2px; }
+
+  /* ============================================
+     FLOW ARROWS (connectors)
+  ============================================ */
+  .flow-connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    min-height: 120px;
+  }
+
+  .arrow-line {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .arrow-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--border2);
+    animation: pulse-dot 2s infinite;
+  }
+
+  .arrow-dot:nth-child(2) { animation-delay: .3s; }
+  .arrow-dot:nth-child(3) { animation-delay: .6s; }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: .3; transform: scale(1);   }
+    50%       { opacity: 1;  transform: scale(1.4); }
+  }
+
+  .connector-active .arrow-dot {
+    background: var(--acq);
+    animation: pulse-dot-active 1s infinite;
+  }
+
+  @keyframes pulse-dot-active {
+    0%, 100% { opacity: .6; }
+    50%       { opacity: 1;  }
+  }
+
+  /* ============================================
+     DISTRIBUTION SPLIT
+  ============================================ */
+  .dist-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .dist-group {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+  }
+
+  .dist-group-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .dist-tag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 100px;
+  }
+
+  .dist-tag.dir { background: var(--dir-soft); color: var(--dir); }
+  .dist-tag.ota { background: var(--ota-soft); color: var(--ota); }
+
+  .dist-commission {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ============================================
+     SIMULATION PANEL
+  ============================================ */
+  .sim-panel {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: var(--radius-lg);
+    padding: 24px 28px;
+    margin-bottom: 32px;
+  }
+
+  .sim-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .sim-title {
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+  }
+
+  .sim-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 22px;
+    border-radius: 100px;
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    transition: all .2s;
+  }
+
+  .sim-btn-primary {
+    background: var(--acq);
+    color: #fff;
+    box-shadow: 0 4px 16px var(--acq-glow);
+  }
+
+  .sim-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 28px var(--acq-glow); }
+
+  .sim-btn-reset {
+    background: var(--surface2);
+    color: var(--muted);
+    border: 1px solid var(--border2);
+  }
+
+  .sim-btn-reset:hover { color: var(--text); border-color: var(--faint); }
+
+  /* ============================================
+     MESSAGE LOG
+  ============================================ */
+  .message-log {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 60px;
+  }
+
+  .log-entry {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    line-height: 1.5;
+    animation: slide-in .3s ease;
+    opacity: 0;
+    animation-fill-mode: forwards;
+  }
+
+  @keyframes slide-in {
+    from { transform: translateX(-12px); opacity: 0; }
+    to   { transform: translateX(0);     opacity: 1; }
+  }
+
+  .log-entry.info  { background: rgba(37,99,235,.12);  border-left: 3px solid var(--acq);  }
+  .log-entry.warn  { background: rgba(217,119,6,.12);  border-left: 3px solid var(--conv); }
+  .log-entry.good  { background: rgba(5,150,105,.12);  border-left: 3px solid var(--dir);  }
+  .log-entry.bad   { background: rgba(220,38,38,.12);  border-left: 3px solid var(--ota);  }
+
+  .log-icon { font-size: 16px; margin-top: 1px; flex-shrink: 0; }
+  .log-text strong { font-weight: 600; }
+
+  .log-empty {
+    color: var(--muted);
+    font-size: 13px;
+    font-style: italic;
+    text-align: center;
+    padding: 20px;
+  }
+
+  /* ============================================
+     METRICS CARDS
+  ============================================ */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 28px;
+  }
+
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: all .3s;
+  }
+
+  .metric-card.highlight-dir { border-color: var(--dir);  box-shadow: 0 0 24px var(--dir-glow);  }
+  .metric-card.highlight-ota { border-color: var(--ota);  box-shadow: 0 0 24px var(--ota-glow);  }
+
+  .metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: var(--muted);
+  }
+
+  .metric-value {
+    font-size: 28px;
+    font-weight: 700;
+    font-family: var(--mono);
+    line-height: 1;
+  }
+
+  .metric-value.green { color: var(--dir); }
+  .metric-value.red   { color: var(--ota); }
+  .metric-value.blue  { color: var(--acq); }
+  .metric-value.amber { color: var(--conv); }
+
+  .metric-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ============================================
+     COMPARISON TABLE
+  ============================================ */
+  .compare-section {
+    background: var(--surface);
+    border: 1px solid var(--border2);
+    border-radius: var(--radius-lg);
+    padding: 28px;
+    margin-top: 40px;
+  }
+
+  .compare-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .compare-title {
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .compare-card {
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  .compare-card.dir { background: rgba(5,150,105,.08); border: 1px solid rgba(5,150,105,.3); }
+  .compare-card.ota { background: rgba(220,38,38,.08); border: 1px solid rgba(220,38,38,.3); }
+
+  .compare-card-title {
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .compare-card.dir .compare-card-title { color: var(--dir); }
+  .compare-card.ota .compare-card-title { color: var(--ota); }
+
+  .compare-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+
+  .compare-row:last-child { border-bottom: none; }
+  .compare-row-label { color: var(--muted); }
+  .compare-row-val   { font-family: var(--mono); font-weight: 600; }
+  .compare-row-val.pos { color: var(--dir); }
+  .compare-row-val.neg { color: var(--ota); }
+
+  /* ============================================
+     LEAK WARNING
+  ============================================ */
+  .leak-warning {
+    display: none;
+    align-items: flex-start;
+    gap: 14px;
+    background: rgba(220,38,38,.1);
+    border: 1px solid rgba(220,38,38,.4);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-top: 16px;
+    animation: flash-in .4s ease;
+  }
+
+  @keyframes flash-in {
+    from { opacity: 0; transform: scale(.97); }
+    to   { opacity: 1; transform: scale(1);   }
+  }
+
+  .leak-warning.visible { display: flex; }
+
+  .leak-icon { font-size: 24px; flex-shrink: 0; margin-top: 2px; }
+
+  .leak-text strong { color: var(--ota); font-weight: 700; }
+  .leak-text p { font-size: 13px; color: var(--text); line-height: 1.6; margin-top: 4px; }
+
+  .leak-text h4 { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+
+  /* ============================================
+     PROGRESS PATH VISUALIZATION
+  ============================================ */
+  .path-visual {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 20px 0;
+    overflow-x: auto;
+  }
+
+  .path-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .path-circle {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--border2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    background: var(--surface2);
+    transition: all .3s;
+  }
+
+  .path-circle.lit-acq  { border-color: var(--acq);  background: var(--acq-soft);  box-shadow: 0 0 16px var(--acq-glow);  }
+  .path-circle.lit-conv { border-color: var(--conv); background: var(--conv-soft); box-shadow: 0 0 16px var(--conv-glow); }
+  .path-circle.lit-dir  { border-color: var(--dir);  background: var(--dir-soft);  box-shadow: 0 0 16px var(--dir-glow);  }
+  .path-circle.lit-ota  { border-color: var(--ota);  background: var(--ota-soft);  box-shadow: 0 0 16px var(--ota-glow);  }
+
+  .path-label { font-size: 10px; color: var(--muted); text-align: center; max-width: 60px; line-height: 1.3; }
+
+  .path-edge {
+    flex: 1;
+    height: 2px;
+    background: var(--border);
+    min-width: 20px;
+    transition: background .4s;
+    position: relative;
+  }
+
+  .path-edge.active-acq  { background: var(--acq);  }
+  .path-edge.active-conv { background: var(--conv); }
+  .path-edge.active-dir  { background: var(--dir);  }
+  .path-edge.active-ota  { background: var(--ota);  }
+
+  /* Animated travel dot */
+  .path-edge::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -6px;
+    transform: translateY(-50%);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: transparent;
+    transition: all .4s;
+  }
+
+  .path-edge.active-acq::after  { background: var(--acq);  animation: travel 1.2s infinite; }
+  .path-edge.active-conv::after { background: var(--conv); animation: travel 1.2s infinite; }
+  .path-edge.active-dir::after  { background: var(--dir);  animation: travel 1.2s infinite; }
+  .path-edge.active-ota::after  { background: var(--ota);  animation: travel 1.2s infinite; }
+
+  @keyframes travel {
+    from { left: -4px; opacity: 1; }
+    to   { left: calc(100% - 6px); opacity: .2; }
+  }
+
+  /* ============================================
+     FOOTER NOTE
+  ============================================ */
+  .footnote {
+    text-align: center;
+    margin-top: 56px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  .footnote strong { color: var(--text); }
+
+  /* ============================================
+     RESPONSIVE
+  ============================================ */
+  @media (max-width: 900px) {
+    .flow-grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    .flow-connector { min-height: 20px; }
+    .arrow-line { flex-direction: row; }
+    .stage-bar {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .stage-arrow { display: none; }
+    .metrics-row { grid-template-columns: repeat(2, 1fr); }
+    .compare-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- =================== HEADER =================== -->
+  <header class="header">
+    <div class="header-badge"><span>▲</span> Simulador Educativo · Industria Hotelera</div>
+    <h1>¿Dónde <em>realmente</em> termina<br>reservando tu cliente?</h1>
+    <p class="header-sub">No todo lo que genera demanda es donde ocurre la venta. Y no toda venta es igual en rentabilidad. Explora el flujo completo de una reserva hotelera.</p>
+  </header>
+
+  <!-- =================== STAGE BAR =================== -->
+  <div class="stage-bar">
+    <div class="stage-label acq">
+      <span class="stage-num">01 — ADQUISICIÓN</span>
+      <span class="stage-title">Generación de Demanda</span>
+      <span class="stage-desc">¿Por dónde llega el cliente?</span>
+    </div>
+    <div class="stage-arrow">→</div>
+    <div class="stage-label conv">
+      <span class="stage-num">02 — CONVERSIÓN</span>
+      <span class="stage-title">Momento de Decisión</span>
+      <span class="stage-desc">¿Dónde evalúa y decide?</span>
+    </div>
+    <div class="stage-arrow">→</div>
+    <div class="stage-label dist">
+      <span class="stage-num">03 — DISTRIBUCIÓN</span>
+      <span class="stage-title">Cierre de la Reserva</span>
+      <span class="stage-desc">¿Dónde realmente reserva?</span>
+    </div>
+  </div>
+
+  <!-- =================== MAIN FLOW =================== -->
+  <div class="flow-grid">
+
+    <!-- COLUMNA 1: ADQUISICIÓN -->
+    <div class="channel-col" id="col-acq">
+      <div class="col-header">🎯 Selecciona el canal de entrada</div>
+
+      <button class="channel-btn acq" data-stage="acq" data-channel="meta" onclick="selectChannel(this)">
+        <span class="channel-icon">📘</span>
+        <span class="channel-name">Meta Ads<span class="channel-sub">Facebook · Instagram · Reels</span></span>
+      </button>
+
+      <button class="channel-btn acq" data-stage="acq" data-channel="google" onclick="selectChannel(this)">
+        <span class="channel-icon">🔍</span>
+        <span class="channel-name">Google Ads<span class="channel-sub">Search · Display · Performance Max</span></span>
+      </button>
+
+      <button class="channel-btn acq" data-stage="acq" data-channel="tiktok" onclick="selectChannel(this)">
+        <span class="channel-icon">🎵</span>
+        <span class="channel-name">TikTok Ads<span class="channel-sub">In-Feed · TopView · Spark</span></span>
+      </button>
+
+      <button class="channel-btn acq" data-stage="acq" data-channel="seo" onclick="selectChannel(this)">
+        <span class="channel-icon">📄</span>
+        <span class="channel-name">SEO / Contenido<span class="channel-sub">Orgánico · Blog · Maps</span></span>
+      </button>
+    </div>
+
+    <!-- CONECTOR 1→2 -->
+    <div class="flow-connector" id="conn1">
+      <div class="arrow-line">
+        <div class="arrow-dot"></div>
+        <div class="arrow-dot"></div>
+        <div class="arrow-dot"></div>
+      </div>
+    </div>
+
+    <!-- COLUMNA 2: CONVERSIÓN -->
+    <div class="channel-col" id="col-conv">
+      <div class="col-header">💬 Selecciona el canal de decisión</div>
+
+      <button class="channel-btn conv" data-stage="conv" data-channel="website" onclick="selectChannel(this)" disabled>
+        <span class="channel-icon">🌐</span>
+        <span class="channel-name">Website / Motor de Reservas<span class="channel-sub">Booking engine propio</span></span>
+      </button>
+
+      <button class="channel-btn conv" data-stage="conv" data-channel="whatsapp" onclick="selectChannel(this)" disabled>
+        <span class="channel-icon">💬</span>
+        <span class="channel-name">WhatsApp Business<span class="channel-sub">Atención directa · Chatbot</span></span>
+      </button>
+
+      <button class="channel-btn conv" data-stage="conv" data-channel="telefono" onclick="selectChannel(this)" disabled>
+        <span class="channel-icon">📞</span>
+        <span class="channel-name">Teléfono<span class="channel-sub">Reserva asistida · Call center</span></span>
+      </button>
+    </div>
+
+    <!-- CONECTOR 2→3 -->
+    <div class="flow-connector" id="conn2">
+      <div class="arrow-line">
+        <div class="arrow-dot"></div>
+        <div class="arrow-dot"></div>
+        <div class="arrow-dot"></div>
+      </div>
+    </div>
+
+    <!-- COLUMNA 3: DISTRIBUCIÓN -->
+    <div class="dist-col" id="col-dist">
+
+      <!-- DIRECTA -->
+      <div class="dist-group">
+        <div class="dist-group-header">
+          <span class="dist-tag dir">✅ Directa</span>
+          <span class="dist-commission">Comisión: 0%</span>
+        </div>
+
+        <button class="channel-btn dir" data-stage="dist" data-channel="web-dir" data-commission="0" onclick="selectChannel(this)" disabled>
+          <span class="channel-icon">🌐</span>
+          <span class="channel-name">Reserva en Website<span class="channel-sub">Máxima rentabilidad</span></span>
+        </button>
+
+        <button class="channel-btn dir" data-stage="dist" data-channel="whatsapp-dir" data-commission="0" onclick="selectChannel(this)" disabled>
+          <span class="channel-icon">💬</span>
+          <span class="channel-name">Reserva por WhatsApp<span class="channel-sub">Relación directa con huésped</span></span>
+        </button>
+      </div>
+
+      <!-- INDIRECTA -->
+      <div class="dist-group">
+        <div class="dist-group-header">
+          <span class="dist-tag ota">⚠️ Indirecta</span>
+          <span class="dist-commission">Comisión: 15–25%</span>
+        </div>
+
+        <button class="channel-btn ota" data-stage="dist" data-channel="booking" data-commission="18" onclick="selectChannel(this)" disabled>
+          <span class="channel-icon">🔵</span>
+          <span class="channel-name">Booking.com<span class="channel-sub">~18% de comisión</span></span>
+        </button>
+
+        <button class="channel-btn ota" data-stage="dist" data-channel="expedia" data-commission="20" onclick="selectChannel(this)" disabled>
+          <span class="channel-icon">🟡</span>
+          <span class="channel-name">Expedia / Hotels.com<span class="channel-sub">~20% de comisión</span></span>
+        </button>
+
+        <button class="channel-btn ota" data-stage="dist" data-channel="agencias" data-commission="12" onclick="selectChannel(this)" disabled>
+          <span class="channel-icon">🤝</span>
+          <span class="channel-name">Agencias / Grupos<span class="channel-sub">~12% neto</span></span>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- =================== SIM PANEL =================== -->
+  <div class="sim-panel">
+    <div class="sim-top">
+      <span class="sim-title">🧪 Simulador de Escenario</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="sim-btn sim-btn-primary" onclick="simulateRandom()">⚡ Simular cliente aleatorio</button>
+        <button class="sim-btn sim-btn-reset" onclick="resetSim()">↺ Reiniciar</button>
+      </div>
+    </div>
+
+    <!-- PATH VISUALIZATION -->
+    <div class="path-visual">
+      <div class="path-node">
+        <div class="path-circle" id="pn-acq">🎯</div>
+        <div class="path-label" id="pl-acq">Canal de entrada</div>
+      </div>
+      <div class="path-edge" id="pe-1"></div>
+      <div class="path-node">
+        <div class="path-circle" id="pn-conv">💬</div>
+        <div class="path-label" id="pl-conv">Canal de decisión</div>
+      </div>
+      <div class="path-edge" id="pe-2"></div>
+      <div class="path-node">
+        <div class="path-circle" id="pn-dist">🏨</div>
+        <div class="path-label" id="pl-dist">Punto de reserva</div>
+      </div>
+    </div>
+
+    <!-- MESSAGE LOG -->
+    <div class="message-log" id="messageLog">
+      <div class="log-empty">Selecciona un canal de adquisición para comenzar la simulación →</div>
+    </div>
+
+    <!-- LEAK WARNING -->
+    <div class="leak-warning" id="leakWarning">
+      <div class="leak-icon">🚨</div>
+      <div class="leak-text">
+        <h4>Fuga hacia OTA detectada</h4>
+        <p id="leakMsg">El cliente llegó por tu inversión publicitaria… pero reservó en la OTA. <strong>Estás pagando para llenar el catálogo de terceros.</strong></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== METRICS =================== -->
+  <div class="metrics-row">
+    <div class="metric-card" id="mc-revenue">
+      <div class="metric-label">Ingreso por noche</div>
+      <div class="metric-value blue" id="mv-revenue">—</div>
+      <div class="metric-sub">Tarifa rack simulada</div>
+    </div>
+    <div class="metric-card" id="mc-commission">
+      <div class="metric-label">Comisión OTA</div>
+      <div class="metric-value red" id="mv-commission">—</div>
+      <div class="metric-sub">% sobre ingreso bruto</div>
+    </div>
+    <div class="metric-card" id="mc-net">
+      <div class="metric-label">Ingreso neto hotel</div>
+      <div class="metric-value green" id="mv-net">—</div>
+      <div class="metric-sub">Lo que realmente ingresa</div>
+    </div>
+    <div class="metric-card" id="mc-loss">
+      <div class="metric-label">Ingreso perdido / noche</div>
+      <div class="metric-value amber" id="mv-loss">—</div>
+      <div class="metric-sub">Vs. reserva directa</div>
+    </div>
+  </div>
+
+  <!-- =================== COMPARE TABLE =================== -->
+  <div class="compare-section">
+    <div class="compare-header">
+      <span style="font-size:20px">📊</span>
+      <span class="compare-title">Directa vs. OTA — Impacto en 30 noches vendidas</span>
+    </div>
+    <div class="compare-grid">
+      <div class="compare-card dir">
+        <div class="compare-card-title">✅ Canal Directo</div>
+        <div class="compare-row"><span class="compare-row-label">Tarifa promedio/noche</span><span class="compare-row-val pos" id="cmp-dir-rate">$150</span></div>
+        <div class="compare-row"><span class="compare-row-label">Comisión</span><span class="compare-row-val pos">$0</span></div>
+        <div class="compare-row"><span class="compare-row-label">Ingreso neto 30 noches</span><span class="compare-row-val pos" id="cmp-dir-net">$4,500</span></div>
+        <div class="compare-row"><span class="compare-row-label">Datos del cliente</span><span class="compare-row-val pos">✓ Propios</span></div>
+        <div class="compare-row"><span class="compare-row-label">Relación con huésped</span><span class="compare-row-val pos">✓ Directa</span></div>
+      </div>
+      <div class="compare-card ota">
+        <div class="compare-card-title">⚠️ Canal OTA (Booking ~18%)</div>
+        <div class="compare-row"><span class="compare-row-label">Tarifa promedio/noche</span><span class="compare-row-val neg" id="cmp-ota-rate">$150</span></div>
+        <div class="compare-row"><span class="compare-row-label">Comisión (~18%)</span><span class="compare-row-val neg" id="cmp-ota-comm">$27/noche</span></div>
+        <div class="compare-row"><span class="compare-row-label">Ingreso neto 30 noches</span><span class="compare-row-val neg" id="cmp-ota-net">$3,690</span></div>
+        <div class="compare-row"><span class="compare-row-label">Datos del cliente</span><span class="compare-row-val neg">✗ OTA los retiene</span></div>
+        <div class="compare-row"><span class="compare-row-label">Diferencia vs. directo</span><span class="compare-row-val neg" id="cmp-diff">−$810 / mes</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== FOOTNOTE =================== -->
+  <footer class="footnote">
+    <p><strong>Principio clave:</strong> La adquisición genera interés. La conversión genera intención. La distribución define la rentabilidad.</p>
+    <p style="margin-top:8px">Invertir en demanda sin controlar el punto de cierre es <strong>subsidiar el negocio de las OTAs.</strong></p>
+  </footer>
+
+</div>
+
+<!-- =================== JAVASCRIPT =================== -->
+<script>
+/* ============================================
+   STATE
+============================================ */
+const state = {
+  acq: null,
+  conv: null,
+  dist: null,
+  commission: 0,
+  baseRate: 150   // tarifa rack simulada
+};
+
+/* ============================================
+   CHANNEL DATA
+============================================ */
+const channelMeta = {
+  // Adquisición
+  meta:      { label: 'Meta Ads',           icon: '📘', color: 'acq' },
+  google:    { label: 'Google Ads',          icon: '🔍', color: 'acq' },
+  tiktok:    { label: 'TikTok Ads',          icon: '🎵', color: 'acq' },
+  seo:       { label: 'SEO / Contenido',     icon: '📄', color: 'acq' },
+  // Conversión
+  website:   { label: 'Website',             icon: '🌐', color: 'conv' },
+  whatsapp:  { label: 'WhatsApp',            icon: '💬', color: 'conv' },
+  telefono:  { label: 'Teléfono',            icon: '📞', color: 'conv' },
+  // Distribución
+  'web-dir':       { label: 'Web Directa',   icon: '🌐', color: 'dir', commission: 0   },
+  'whatsapp-dir':  { label: 'WhatsApp Dir.', icon: '💬', color: 'dir', commission: 0   },
+  booking:         { label: 'Booking.com',   icon: '🔵', color: 'ota', commission: 18  },
+  expedia:         { label: 'Expedia',       icon: '🟡', color: 'ota', commission: 20  },
+  agencias:        { label: 'Agencias',      icon: '🤝', color: 'ota', commission: 12  },
+};
+
+/* ============================================
+   SELECT CHANNEL
+============================================ */
+function selectChannel(btn) {
+  const stage = btn.dataset.stage;
+  const channel = btn.dataset.channel;
+  const commission = parseFloat(btn.dataset.commission ?? 0);
+
+  // Mark active
+  document.querySelectorAll(`.channel-btn[data-stage="${stage}"]`)
+    .forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  state[stage] = channel;
+  if (stage === 'dist') state.commission = commission;
+
+  // Unlock next stage
+  if (stage === 'acq') {
+    document.querySelectorAll('.channel-btn[data-stage="conv"]')
+      .forEach(b => { b.disabled = false; });
+    activateConnector('conn1', 'acq');
+  }
+
+  if (stage === 'conv') {
+    document.querySelectorAll('.channel-btn[data-stage="dist"]')
+      .forEach(b => { b.disabled = false; });
+    activateConnector('conn2', 'conv');
+  }
+
+  updatePathVisual();
+  updateLog();
+
+  if (stage === 'dist') updateMetrics();
+}
+
+/* ============================================
+   CONNECTOR ANIMATION
+============================================ */
+function activateConnector(id, colorClass) {
+  const el = document.getElementById(id);
+  el.classList.add('connector-active');
+}
+
+/* ============================================
+   PATH VISUAL
+============================================ */
+function updatePathVisual() {
+  const stages = ['acq', 'conv', 'dist'];
+  const nodeIds = ['pn-acq', 'pn-conv', 'pn-dist'];
+  const labelIds = ['pl-acq', 'pl-conv', 'pl-dist'];
+  const edgeIds  = ['pe-1', 'pe-2'];
+  const colorMap = { acq: 'lit-acq', conv: 'lit-conv', dir: 'lit-dir', ota: 'lit-ota' };
+  const edgeColor = { acq: 'active-acq', conv: 'active-conv', dir: 'active-dir', ota: 'active-ota' };
+
+  // Reset
+  nodeIds.forEach(id => { const el = document.getElementById(id); el.className = 'path-circle'; });
+  edgeIds.forEach(id  => { const el = document.getElementById(id);  el.className = 'path-edge'; });
+
+  if (state.acq) {
+    const m = channelMeta[state.acq];
+    const node = document.getElementById('pn-acq');
+    node.textContent = m.icon;
+    node.classList.add(colorMap[m.color]);
+    document.getElementById('pl-acq').textContent = m.label;
+    document.getElementById('pe-1').classList.add(edgeColor[m.color]);
+  }
+
+  if (state.conv) {
+    const m = channelMeta[state.conv];
+    const node = document.getElementById('pn-conv');
+    node.textContent = m.icon;
+    node.classList.add(colorMap[m.color]);
+    document.getElementById('pl-conv').textContent = m.label;
+    document.getElementById('pe-2').classList.add(edgeColor[m.color]);
+  }
+
+  if (state.dist) {
+    const m = channelMeta[state.dist];
+    const node = document.getElementById('pn-dist');
+    node.textContent = m.icon;
+    node.classList.add(colorMap[m.color]);
+    document.getElementById('pl-dist').textContent = m.label;
+    // Edge 2 takes dist color
+    document.getElementById('pe-2').className = 'path-edge ' + edgeColor[m.color];
+  }
+}
+
+/* ============================================
+   MESSAGE LOG
+============================================ */
+function updateLog() {
+  const log = document.getElementById('messageLog');
+  log.innerHTML = '';
+
+  if (state.acq) {
+    const m = channelMeta[state.acq];
+    addLog(log, 'info', m.icon, `El cliente llegó a través de <strong>${m.label}</strong>. Tu inversión publicitaria generó el impacto.`);
+  }
+
+  if (state.conv) {
+    const m = channelMeta[state.conv];
+    addLog(log, 'warn', m.icon, `Evaluó y consultó por <strong>${m.label}</strong>. Aquí ocurre la intención de compra.`);
+  }
+
+  if (state.dist) {
+    const m = channelMeta[state.dist];
+    const isOTA = m.color === 'ota';
+    const type = isOTA ? 'bad' : 'good';
+    const msg = isOTA
+      ? `⚠️ Terminó reservando en <strong>${m.label}</strong>. Pagas una comisión del <strong>${m.commission}%</strong> sobre cada reserva. Tu inversión en ads benefició a la OTA.`
+      : `✅ Reservó en canal <strong>directo: ${m.label}</strong>. Cero comisiones. Máxima rentabilidad. Los datos del huésped son tuyos.`;
+    addLog(log, type, isOTA ? '🚨' : '🎉', msg);
+
+    // Leak warning
+    const warn = document.getElementById('leakWarning');
+    if (isOTA) {
+      warn.classList.add('visible');
+      document.getElementById('leakMsg').innerHTML = `El cliente llegó por tu inversión en <strong>${channelMeta[state.acq]?.label || 'ads'}</strong>… pero reservó en <strong>${m.label}</strong>. La comisión del <strong>${m.commission}%</strong> erosiona directamente tu RevPAR. <strong>Estás financiando el catálogo de terceros.</strong>`;
+    } else {
+      warn.classList.remove('visible');
+    }
+  }
+}
+
+function addLog(container, type, icon, html) {
+  const div = document.createElement('div');
+  div.className = `log-entry ${type}`;
+  div.style.animationDelay = (container.children.length * 0.12) + 's';
+  div.innerHTML = `<span class="log-icon">${icon}</span><span class="log-text">${html}</span>`;
+  container.appendChild(div);
+}
+
+/* ============================================
+   METRICS UPDATE
+============================================ */
+function updateMetrics() {
+  if (!state.dist) return;
+
+  const m = channelMeta[state.dist];
+  const rate = state.baseRate;
+  const comm = m.commission;
+  const commAmt = (rate * comm / 100).toFixed(2);
+  const net = (rate - commAmt).toFixed(2);
+  const loss = comm > 0 ? commAmt : '0.00';
+
+  document.getElementById('mv-revenue').textContent = `$${rate}`;
+  document.getElementById('mv-commission').textContent = comm > 0 ? `${comm}%` : '0%';
+  document.getElementById('mv-net').textContent = `$${net}`;
+  document.getElementById('mv-loss').textContent = `$${loss}`;
+
+  // Highlight
+  const mcNet = document.getElementById('mc-net');
+  const mcLoss = document.getElementById('mc-loss');
+  mcNet.classList.remove('highlight-dir', 'highlight-ota');
+  mcLoss.classList.remove('highlight-dir', 'highlight-ota');
+
+  if (comm > 0) {
+    mcNet.classList.add('highlight-ota');
+    mcLoss.classList.add('highlight-ota');
+  } else {
+    mcNet.classList.add('highlight-dir');
+  }
+
+  // Update comparison table with current rate
+  const cmpRate = rate;
+  const cmpComm = (cmpRate * 0.18).toFixed(2);
+  const cmpNetDir = (cmpRate * 30).toFixed(0);
+  const cmpNetOTA = ((cmpRate - cmpComm) * 30).toFixed(0);
+  const cmpDiff = (cmpNetDir - cmpNetOTA).toFixed(0);
+
+  document.getElementById('cmp-dir-rate').textContent = `$${cmpRate}`;
+  document.getElementById('cmp-ota-rate').textContent = `$${cmpRate}`;
+  document.getElementById('cmp-dir-net').textContent = `$${cmpNetDir}`;
+  document.getElementById('cmp-ota-comm').textContent = `$${cmpComm}/noche`;
+  document.getElementById('cmp-ota-net').textContent = `$${cmpNetOTA}`;
+  document.getElementById('cmp-diff').textContent = `−$${cmpDiff} / mes`;
+}
+
+/* ============================================
+   SIMULATE RANDOM
+============================================ */
+function simulateRandom() {
+  resetSim();
+
+  const acqChannels  = ['meta', 'google', 'tiktok', 'seo'];
+  const convChannels = ['website', 'whatsapp', 'telefono'];
+  // Weighted: 60% OTA, 40% directo (realidad del mercado)
+  const distChannels = Math.random() < 0.6
+    ? ['booking', 'expedia', 'agencias']
+    : ['web-dir', 'whatsapp-dir'];
+
+  const acqPick  = acqChannels[Math.floor(Math.random() * acqChannels.length)];
+  const convPick = convChannels[Math.floor(Math.random() * convChannels.length)];
+  const distPick = distChannels[Math.floor(Math.random() * distChannels.length)];
+
+  // Simulate with delays for dramatic effect
+  setTimeout(() => {
+    const btn1 = document.querySelector(`.channel-btn[data-channel="${acqPick}"]`);
+    if (btn1) selectChannel(btn1);
+  }, 200);
+
+  setTimeout(() => {
+    const btn2 = document.querySelector(`.channel-btn[data-channel="${convPick}"]`);
+    if (btn2) selectChannel(btn2);
+  }, 700);
+
+  setTimeout(() => {
+    const btn3 = document.querySelector(`.channel-btn[data-channel="${distPick}"]`);
+    if (btn3) selectChannel(btn3);
+  }, 1200);
+}
+
+/* ============================================
+   RESET
+============================================ */
+function resetSim() {
+  state.acq = null;
+  state.conv = null;
+  state.dist = null;
+  state.commission = 0;
+
+  // Remove active
+  document.querySelectorAll('.channel-btn').forEach(b => {
+    b.classList.remove('active');
+  });
+
+  // Disable conv & dist
+  document.querySelectorAll('.channel-btn[data-stage="conv"]').forEach(b => b.disabled = true);
+  document.querySelectorAll('.channel-btn[data-stage="dist"]').forEach(b => b.disabled = true);
+
+  // Reset connectors
+  document.getElementById('conn1').classList.remove('connector-active');
+  document.getElementById('conn2').classList.remove('connector-active');
+
+  // Reset path
+  ['pn-acq','pn-conv','pn-dist'].forEach(id => {
+    const el = document.getElementById(id);
+    el.className = 'path-circle';
+    el.textContent = id === 'pn-acq' ? '🎯' : id === 'pn-conv' ? '💬' : '🏨';
+  });
+  document.getElementById('pl-acq').textContent  = 'Canal de entrada';
+  document.getElementById('pl-conv').textContent = 'Canal de decisión';
+  document.getElementById('pl-dist').textContent = 'Punto de reserva';
+  ['pe-1','pe-2'].forEach(id => document.getElementById(id).className = 'path-edge');
+
+  // Reset log
+  document.getElementById('messageLog').innerHTML = '<div class="log-empty">Selecciona un canal de adquisición para comenzar la simulación →</div>';
+
+  // Reset metrics
+  ['mv-revenue','mv-commission','mv-net','mv-loss'].forEach(id => document.getElementById(id).textContent = '—');
+  ['mc-net','mc-loss'].forEach(id => {
+    document.getElementById(id).classList.remove('highlight-dir','highlight-ota');
+  });
+
+  // Hide warning
+  document.getElementById('leakWarning').classList.remove('visible');
+}
+
+/* ============================================
+   INIT: Update comparison table baseline
+============================================ */
+(function init() {
+  const rate = 150;
+  const comm = (rate * 0.18).toFixed(2);
+  document.getElementById('cmp-dir-rate').textContent = `$${rate}`;
+  document.getElementById('cmp-ota-rate').textContent = `$${rate}`;
+  document.getElementById('cmp-dir-net').textContent  = `$${rate * 30}`;
+  document.getElementById('cmp-ota-comm').textContent = `$${comm}/noche`;
+  document.getElementById('cmp-ota-net').textContent  = `$${((rate - comm) * 30).toFixed(0)}`;
+  document.getElementById('cmp-diff').textContent     = `−$${(rate * 30 - (rate - comm) * 30).toFixed(0)} / mes`;
+})();
+</script>
+</body>
+</html>
